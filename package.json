@@ -1,0 +1,31 @@
+{
+  "name": "simplify-sheets-island",
+  "private": true,
+  "type": "module",
+  "version": "0.4.0",
+  "description": "Practice-sheet island for Simplify Sheets function pages.",
+  "license": "GPL-3.0",
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "hyperformula": "3.5.0",
+    "preact": "11.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "eslint": "10.14.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vite": "8.3.5"
+  },
+  "overrides": {
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    }
+  }
+}
