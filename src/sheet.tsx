@@ -95,15 +95,18 @@ function reducer(s: State, a: Action): State {
       }
       const ref = a.to ? rangeName(a.pos, a.to) : cellName(a.pos.c, a.pos.r);
       const prefix = s.draft === '' ? '=' : '';
-      const start = Math.min(a.selStart, a.selEnd) + prefix.length;
+      // As in Sheets: with the cursor still right after the last reference put in, another cell takes its place.
+      // Typing clears lastInsert, so a comma or an operator starts a new reference.
+      const last = s.lastInsert && a.selStart === a.selEnd && a.selEnd === s.lastInsert.end ? s.lastInsert : null;
+      const start = last ? last.start : Math.min(a.selStart, a.selEnd) + prefix.length;
       const base = prefix + s.draft;
-      const draft = base.slice(0, start) + ref + base.slice(Math.max(a.selStart, a.selEnd) + prefix.length);
+      const draft = base.slice(0, start) + ref + base.slice(last ? last.end : Math.max(a.selStart, a.selEnd) + prefix.length);
       return {
         ...s, draft, active: a.to ?? a.pos, anchor: a.pos, kbAnchor: null,
         rangeMode: s.rangeMode === 1 ? 2 : 0,
         lastInsert: { start, end: start + ref.length },
         caret: { pos: start + ref.length, n: (s.caret?.n ?? 0) + 1 },
-        announce: say(s, `Inserted ${ref}`), ...unchecked,
+        announce: say(s, last ? `Changed ${s.draft.slice(last.start, last.end)} to ${ref}` : `Inserted ${ref}`), ...unchecked,
       };
     }
   }
@@ -374,7 +377,7 @@ export default function SheetIsland({ id, mode, data }: Props) {
       )}
       <p class="help" id={helpId}>
         Type in the formula bar. It goes in {topCell}{one ? '' : ` and fills down to ${lastCell}`}. Click or tap a cell to insert its
-        reference where your cursor is. With a keyboard, Tab into the grid, use the arrow keys (Shift for a range),
+        reference where your cursor is. Tap another cell to change it, or type a comma or + first to add one. With a keyboard, Tab into the grid, use the arrow keys (Shift for a range),
         press Enter to insert, and Escape to go back.
       </p>
       <div class="bar">
