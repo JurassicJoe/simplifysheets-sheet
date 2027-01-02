@@ -2,7 +2,7 @@
   "name": "simplify-sheets-island",
   "private": true,
   "type": "module",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Practice-sheet island for Simplify Sheets function pages.",
   "license": "GPL-3.0",
   "scripts": {

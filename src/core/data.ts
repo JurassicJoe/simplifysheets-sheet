@@ -18,6 +18,8 @@ export interface QuizTask {
   requiredFunctions: string[];
   /** One answer in one cell. Without this the formula is filled down, or fills the column itself. */
   one?: boolean | undefined;
+  /** The answer is one formula that fills the cells below it by itself. */
+  spill?: boolean | undefined;
   /** Expected values for the result column, first data row to last, worked out by hand. */
   expected: Cell[];
 }
@@ -41,6 +43,8 @@ export interface SheetData {
   placeholder: { try: string; quiz: string };
   /** Short hint after an error value, keyed by error code. "other" is the fallback. */
   hints: Record<string, string>;
+  /** How Try it treats a formula: one answer in one cell, or one formula that fills the cells below. Without this it is filled down. */
+  tryAs?: 'one' | 'spill' | undefined;
   quiz: QuizTask[];
 }
 
@@ -57,6 +61,33 @@ export function displayValue(v: DataValue): string {
 
 /** True for text made only of spaces. It looks empty in a sheet but is not blank. */
 export const isSpaceOnly = (v: Cell | undefined): boolean => typeof v === 'string' && v.length > 0 && v.trim() === '';
+
+/**
+ * Text cut into runs, with the characters nobody can see picked out: each line break, and each space
+ * TRIM would remove (before, after, or beyond the first between words).
+ */
+export function hiddenRuns(text: string): { text: string; hidden: 'space' | 'break' | null }[] {
+  const lead = /^ */.exec(text)![0].length, end = text.replace(/ +$/, '').length;
+  const out: { text: string; hidden: 'space' | 'break' | null }[] = [];
+  text.split('').forEach((ch, i, all) => {
+    const hidden = ch === '\n' ? 'break' : ch === ' ' && (i < lead || i >= end || all[i - 1] === ' ') ? 'space' : null;
+    const last = out.at(-1);
+    if (last && !hidden && !last.hidden) last.text += ch;
+    else out.push({ text: ch, hidden });
+  });
+  return out;
+}
+
+/** What a screen reader hears after the text of a cell with hidden characters, such as ", with 1 extra space". */
+export function hiddenNote(text: string): string {
+  const runs = hiddenRuns(text), count = (kind: 'space' | 'break') => runs.filter((r) => r.hidden === kind).length;
+  const say = (n: number, what: string) => (n ? [`${n} ${what}${n === 1 ? '' : 's'}`] : []);
+  const all = [...say(count('space'), 'extra space'), ...say(count('break'), 'line break')];
+  return all.length ? `, with ${all.join(' and ')}` : '';
+}
+
+/** Names in a sentence: "A", "A and B", "A, B and C". */
+export const listOf = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
 
 /** Display text for any cell, including error values. */
 export function cellText(v: Cell | undefined): string {

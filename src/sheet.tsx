@@ -7,7 +7,7 @@ import { useReducer, useRef, useEffect, useLayoutEffect, useMemo } from 'preact/
 import type { TargetedEvent, TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import { colorTokens, distinctRefs } from './core/colors.ts';
 import { parseRef, rangeName, cellName, indexToCol, type Pos, type Rect } from './core/ranges.ts';
-import { cellText, displayValue, isError, isFormatted, isSpaceOnly, layoutOf, type Cell, type DataValue, type SheetData } from './core/data.ts';
+import { cellText, displayValue, hiddenNote, hiddenRuns, isError, isFormatted, isSpaceOnly, layoutOf, listOf, type Cell, type DataValue, type SheetData } from './core/data.ts';
 import { grade } from './core/grade.ts';
 import type { Engine, Run } from './engine.ts';
 
@@ -129,6 +129,9 @@ export interface Props {
   data: SheetData;
 }
 
+/** A dot on each extra space and an arrow for each line break, so two cells that differ do not look the same. Styles are in the page's CSS. */
+const marked = (text: string) => (hiddenNote(text) ? hiddenRuns(text).map((r, i) => (r.hidden ? <span key={i} class={r.hidden === 'space' ? 'sp' : 'nl'}>{r.text}</span> : r.text)) : text);
+
 export default function SheetIsland({ id, mode, data }: Props) {
   const L = layoutOf(data);
   const resultLetter = indexToCol(L.resultCol);
@@ -157,6 +160,7 @@ export default function SheetIsland({ id, mode, data }: Props) {
   const gridRef = useRef<HTMLTableElement>(null);
   const engineRef = useRef<Engine | null>(null);
   const dragRef = useRef(false);
+  const touchRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const loadingRef = useRef(false);
 
   const ensureEngine = () => {
@@ -190,8 +194,8 @@ export default function SheetIsland({ id, mode, data }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, at startup, to keep what the learner typed before hydration
   }, []);
 
-  // A quiz question with one answer keeps the formula in one cell. Everything else is filled down.
-  const one = mode === 'quiz' && !!data.quiz[state.quiz]?.one;
+  // A question or an example with one answer keeps the formula in one cell. Everything else is filled down.
+  const one = mode === 'quiz' ? !!data.quiz[state.quiz]?.one : data.tryAs === 'one', spill = mode === 'quiz' ? !!data.quiz[state.quiz]?.spill : data.tryAs === 'spill';
   const run = useMemo<Run | null>(
     () => (state.engine === 'ready' && engineRef.current && state.draft ? engineRef.current.run(state.draft, one) : null),
     [state.draft, state.engine, one],
@@ -260,9 +264,16 @@ export default function SheetIsland({ id, mode, data }: Props) {
     // Keep focus in the formula bar: the learner keeps typing after the click.
     e.preventDefault();
     ensureEngine();
-    const extend = (e.pointerType === 'mouse' && e.shiftKey) || state.rangeMode === 2;
-    dispatch({ type: 'insert', pos, extend, ...selection() });
-    if (e.pointerType === 'mouse') dragRef.current = true;
+    // A finger on a cell may be the start of a scroll, so a touch inserts when it lifts without having moved.
+    if (e.pointerType !== 'mouse') { touchRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
+    dispatch({ type: 'insert', pos, extend: e.shiftKey || state.rangeMode === 2, ...selection() });
+    dragRef.current = true;
+  };
+
+  const onCellPointerUp = (e: TargetedPointerEvent<HTMLTableCellElement>, pos: Pos) => {
+    const t = touchRef.current;
+    touchRef.current = null;
+    if (t?.id === e.pointerId && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 10) dispatch({ type: 'insert', pos, extend: state.rangeMode === 2, ...selection() });
   };
 
   const onCellPointerEnter = (pos: Pos) => {
@@ -376,7 +387,7 @@ export default function SheetIsland({ id, mode, data }: Props) {
         </fieldset>
       )}
       <p class="help" id={helpId}>
-        Type in the formula bar. It goes in {topCell}{one ? '' : ` and fills down to ${lastCell}`}. Click or tap a cell to insert its
+        Type in the formula bar. It goes in {topCell}{one ? '' : spill ? '. Sheets fills in the cells below it by itself' : ` and fills down to ${lastCell}`}. Click or tap a cell to insert its
         reference where your cursor is. Tap another cell to change it, or type a comma or + first to add one. With a keyboard, Tab into the grid, use the arrow keys (Shift for a range),
         press Enter to insert, and Escape to go back.
       </p>
@@ -456,11 +467,13 @@ export default function SheetIsland({ id, mode, data }: Props) {
                       data-cr={cr}
                       tabIndex={isActive ? 0 : -1}
                       aria-selected={inKb || isActive ? 'true' : 'false'}
-                      aria-label={`${name}, ${cls === 'ws' ? 'a space only, not blank' : text || 'blank'}`}
+                      aria-label={`${name}, ${cls === 'ws' ? 'a space only, not blank' : (text || 'blank') + hiddenNote(text)}`}
                       onPointerDown={(e) => onCellPointerDown(e, { c, r })}
+                      onPointerUp={(e) => onCellPointerUp(e, { c, r })}
+                      onPointerCancel={() => { touchRef.current = null; }}
                       onPointerEnter={() => onCellPointerEnter({ c, r })}
                     >
-                      {cls === 'ws' ? <span class="ws-mark" aria-hidden="true">(space)</span> : c === L.resultCol && r > 0 && text ? <span class="out">{text}</span> : text}
+                      {cls === 'ws' ? <span class="ws-mark" aria-hidden="true">(space)</span> : c === L.resultCol && r > 0 && text ? <span class="out">{marked(text)}</span> : marked(text)}
                     </td>
                   );
                 })}
@@ -493,7 +506,7 @@ export default function SheetIsland({ id, mode, data }: Props) {
             ? 'Checking…'
             : state.feedback
               ? state.feedback.message
-              : `Question ${state.quiz + 1}: ${task?.prompt ?? ''} ${one ? 'There is one answer' : 'Your formula is checked row by row'}, and it must use ${task?.requiredFunctions.join(' and ') ?? ''}.`}
+              : `Question ${state.quiz + 1}: ${task?.prompt ?? ''} ${one ? 'There is one answer' : 'Your formula is checked row by row'}, and it must use ${listOf(task?.requiredFunctions ?? [])}.`}
         </p>
       )}
       <p class="sr-only" role="status" aria-live="polite" data-announce>
